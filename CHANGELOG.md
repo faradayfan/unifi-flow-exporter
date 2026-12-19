@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/faradayfan/unifi-flow-exporter/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* authenticate with an API key as an alternative to username and password ([3ff5c84](https://github.com/faradayfan/unifi-flow-exporter/commit/3ff5c84da6b2c09cd81d79fc7d924d615be395eb)), refs [#25](https://github.com/faradayfan/unifi-flow-exporter/issues/25)
+
 ## 0.1.0 (2026-12-19)
 
 
