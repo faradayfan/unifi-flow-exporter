@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -305,6 +306,20 @@ func TestLokiAuth(t *testing.T) {
 	o = load(t, []string{"--loki-tenant-id=tenant-1"}, m)
 	if o.LokiBearerToken != testBearer || o.LokiTenantID != "tenant-1" {
 		t.Error("bearer token or tenant not read")
+	}
+}
+
+func TestTenantIDMaskedInConfigAndLogs(t *testing.T) {
+	for _, tc := range []struct{ tenant, want string }{{"example-tenant", "***"}, {"", ""}} {
+		o := load(t, []string{"--loki-tenant-id=" + tc.tenant}, minimal())
+		if !strings.Contains(o.Masked(), "loki-tenant-id = "+tc.want+"\n") {
+			t.Error("unexpected tenant ID in printed configuration")
+		}
+		pairs := o.LogPairs()
+		i := slices.Index(pairs, any("loki-tenant-id"))
+		if i < 0 || i+1 >= len(pairs) || pairs[i+1] != tc.want {
+			t.Error("unexpected tenant ID in startup log")
+		}
 	}
 }
 

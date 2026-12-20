@@ -271,7 +271,7 @@ beats the environment, and the environment beats the default. Run `unifi-flow-ex
 | loki-basic-user |  | `UFE_LOKI_BASIC_USER` |  | Loki basic-auth user name. Environment only. Shown masked. |
 | loki-basic-password |  | `UFE_LOKI_BASIC_PASSWORD` or `UFE_LOKI_BASIC_PASSWORD_FILE` |  | Loki basic-auth password. Environment or file only. |
 | loki-bearer-token |  | `UFE_LOKI_BEARER_TOKEN` or `UFE_LOKI_BEARER_TOKEN_FILE` |  | Loki bearer token. Environment or file only. Not combinable with basic auth. |
-| loki-tenant-id | `--loki-tenant-id` | `UFE_LOKI_TENANT_ID` |  | Value for the `X-Scope-OrgID` header of a multi-tenant Loki. |
+| loki-tenant-id | `--loki-tenant-id` | `UFE_LOKI_TENANT_ID` |  | Value for the `X-Scope-OrgID` header of a multi-tenant Loki. Masked in printed configuration, startup logs and Loki errors. |
 | client-identity | `--client-identity` | `UFE_CLIENT_IDENTITY` | `keep` | What to do with client names, MACs and hostnames: `keep`, `hash` or `drop`. |
 | destinations | `--destinations` | `UFE_DESTINATIONS` | `keep` | What to keep of destinations: `keep`, `no-domains` or `region-only`. |
 | hash-key |  | `UFE_HASH_KEY` or `UFE_HASH_KEY_FILE` |  | Key for `--client-identity=hash`. Environment or file only. |

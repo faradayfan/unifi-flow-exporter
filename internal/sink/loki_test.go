@@ -223,6 +223,9 @@ func TestLokiNeverLogsSecrets(t *testing.T) {
 			t.Errorf("error contains secret %q: %v", secret, err)
 		}
 	}
+	if !strings.Contains(err.Error(), "no such tenant ***") {
+		t.Errorf("expected a masked tenant ID with the error context preserved: %v", err)
+	}
 	// Transport errors must not leak credentials embedded in the URL.
 	s2, _ := NewLoki(LokiConfig{URL: "http://user:" + pw + "@127.0.0.1:1", Timeout: time.Second})
 	err = s2.Write(context.Background(), []flow.Line{mkLine("a", "blocked", t0)})
