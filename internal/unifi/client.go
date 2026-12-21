@@ -101,8 +101,13 @@ type flowRequest struct {
 	PolicyTypes []string `json:"policy_type,omitempty"`
 }
 
-// Flows fetches one page of flows. A 401 triggers one fresh login and one
-// repeat of the request; a second 401 is ErrAuth.
+// Flows fetches one page of flows. A 401 or 403 on the flow request (an
+// expired session, a stale CSRF token) triggers one fresh login and one repeat
+// of the request; a second 401 or 403 is ErrAuth. A 429 is ErrAuth too, so the
+// caller backs off, but keeps the session.
+//
+// A login that returns no CSRF token is accepted, since a controller may not
+// use one; if the requests that follow are refused, the error says so.
 func (c *Client) Flows(ctx context.Context, site string, q Query) (Page, error) {
 	if site == "" {
 		return Page{}, errors.New("unifi: the site must not be empty")
@@ -157,7 +162,7 @@ func (c *Client) Flows(ctx context.Context, site string, q Query) (Page, error) 
 	if err != nil {
 		return Page{}, err
 	}
-	if status == http.StatusUnauthorized {
+	if sessionRefused(status) {
 		c.loggedIn = false
 		if err := c.login(ctx); err != nil {
 			return Page{}, err
@@ -166,15 +171,29 @@ func (c *Client) Flows(ctx context.Context, site string, q Query) (Page, error) 
 		if err != nil {
 			return Page{}, err
 		}
-		if status == http.StatusUnauthorized {
+		if sessionRefused(status) {
 			c.loggedIn = false
-			return Page{}, fmt.Errorf("%w: gateway rejected the session after a new login", ErrAuth)
+			if c.csrf == "" {
+				return Page{}, fmt.Errorf("%w: gateway refused the session after a new login (HTTP %d); the login returned no CSRF token", ErrAuth, status)
+			}
+			return Page{}, fmt.Errorf("%w: gateway refused the session after a new login (HTTP %d)", ErrAuth, status)
 		}
+	}
+	if status == http.StatusTooManyRequests {
+		// Joins the 401/403 back-off, like a rate-limited login. The session is
+		// kept: a rate limit says nothing about the login.
+		return Page{}, fmt.Errorf("%w: gateway rate-limited the request (HTTP 429)", ErrAuth)
 	}
 	if status != http.StatusOK {
 		return Page{}, &APIError{Status: status, Body: truncate(raw)}
 	}
 	return decodePage(status, raw)
+}
+
+// sessionRefused reports whether a flow request status means the session or
+// its CSRF token is no longer accepted.
+func sessionRefused(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
 // decodePage turns a 200 body into a Page. A body that is not a JSON object

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faradayfan/unifi-flow-exporter/internal/fakegw"
 	"github.com/faradayfan/unifi-flow-exporter/internal/poller"
 	"github.com/faradayfan/unifi-flow-exporter/internal/unifi"
 )
@@ -160,6 +161,36 @@ func TestAuthBackoffCoversLogin429(t *testing.T) {
 	}
 	if n := logins.Load(); n != 1 {
 		t.Fatalf("%d login attempts in 50 seconds, want 1 (back-off)", n)
+	}
+}
+
+// A gateway that rate-limits the flow request is not asked again every poll:
+// the 429 joins the back-off (#4).
+func TestAuthBackoffCoversFlow429(t *testing.T) {
+	gw := fakegw.New(t)
+	gw.SetCredentials("example-user", "example-pass")
+	gw.FailNext(1000, http.StatusTooManyRequests)
+	c, err := unifi.New(unifi.Config{BaseURL: gw.URL, PathPrefix: "/proxy/network",
+		Username: "example-user", Password: "example-pass", InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	g := newAuthBackoff(c, time.Minute, 30*time.Minute, func() time.Time { return now }, nil)
+	for i := 0; i < 5; i++ {
+		if _, err := g.Flows(context.Background(), "default", unifi.Query{}); !errors.Is(err, unifi.ErrAuth) {
+			t.Fatalf("attempt %d: err = %v, want ErrAuth", i, err)
+		}
+		now = now.Add(10 * time.Second)
+	}
+	flows := 0
+	for _, r := range gw.Requests() {
+		if strings.HasSuffix(r, "/traffic-flows") {
+			flows++
+		}
+	}
+	if flows != 1 {
+		t.Fatalf("%d flow requests in 50 seconds, want 1 (back-off): %v", flows, gw.Requests())
 	}
 }
 
