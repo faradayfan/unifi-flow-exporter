@@ -537,7 +537,7 @@ func (o Options) pairs() [][2]string {
 		"loki-basic-user":            secret(o.LokiBasicUser != ""),
 		"loki-basic-password":        secret(o.LokiBasicPassword != ""),
 		"loki-bearer-token":          secret(o.LokiBearerToken != ""),
-		"loki-tenant-id":             o.LokiTenantID,
+		"loki-tenant-id":             secret(o.LokiTenantID != ""),
 		"client-identity":            o.ClientIdentity,
 		"destinations":               o.Destinations,
 		"hash-key":                   secret(len(o.HashKey) > 0),

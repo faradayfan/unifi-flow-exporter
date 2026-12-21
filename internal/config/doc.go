@@ -65,7 +65,7 @@ var specs = []spec{
 	{key: "loki-basic-user", env: "UFE_LOKI_BASIC_USER", desc: "Loki basic-auth user name. Environment only. Shown masked."},
 	{key: "loki-basic-password", env: "UFE_LOKI_BASIC_PASSWORD", file: true, desc: "Loki basic-auth password. Environment or file only."},
 	{key: "loki-bearer-token", env: "UFE_LOKI_BEARER_TOKEN", file: true, desc: "Loki bearer token. Environment or file only. Not combinable with basic auth."},
-	f("loki-tenant-id", "", "Value for the `X-Scope-OrgID` header of a multi-tenant Loki."),
+	f("loki-tenant-id", "", "Value for the `X-Scope-OrgID` header of a multi-tenant Loki. Treated as a secret: shown masked, and removed from Loki's error messages."),
 	f("client-identity", "keep", "What to do with client names, MACs and hostnames: `keep`, `hash` or `drop`."),
 	f("destinations", "keep", "What to keep of destinations: `keep`, `no-domains` or `region-only`."),
 	{key: "hash-key", env: "UFE_HASH_KEY", file: true, desc: "Key for `--client-identity=hash`. Environment or file only."},
