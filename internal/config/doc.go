@@ -36,9 +36,9 @@ func b(flag, desc string) spec {
 
 // specs lists every option in the order of the documentation.
 var specs = []spec{
-	f("unifi-url", "", "Address of the gateway, for example `https://192.0.2.1`. Required."),
+	f("unifi-url", "", "Address of the gateway, for example `https://192.0.2.1`: https, the host and an optional port, with no path (a path in front of the API goes in `--unifi-path-prefix`). Required."),
 	f("unifi-path-prefix", "/proxy/network", "Path in front of the gateway's network API; set to `/` for a standalone controller (an empty value means unset)."),
-	f("site", "default", "UniFi site to read."),
+	f("site", "default", "UniFi site to read. Letters, digits, underscore and hyphen only."),
 	{key: "unifi-username", flag: "unifi-username", env: "UFE_UNIFI_USERNAME", file: true, desc: "Gateway user name. Required unless an API key is set. Shown masked in the configuration."},
 	{key: "unifi-password", env: "UFE_UNIFI_PASSWORD", file: true, desc: "Gateway password. Required unless an API key is set. Environment or file only, never a flag."},
 	{key: "unifi-api-key", env: "UFE_UNIFI_API_KEY", file: true, desc: "Gateway API key, used instead of the user name and password (set one way or the other, not both). Sent in the `X-API-KEY` header; the exporter does not log in. Environment or file only, never a flag."},
