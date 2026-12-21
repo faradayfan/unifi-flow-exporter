@@ -3,6 +3,12 @@
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "enabledManagers": ["gomod", "github-actions", "dockerfile", "devbox"],
   "packageRules": [
-    { "matchManagers": ["github-actions", "dockerfile"], "pinDigests": true }
+    { "matchManagers": ["github-actions", "dockerfile"], "pinDigests": true },
+    {
+      "description": "Move the Go toolchain in go.mod, the Dockerfile and devbox.json together.",
+      "matchManagers": ["gomod", "dockerfile", "devbox"],
+      "matchDepNames": ["go", "golang"],
+      "groupName": "Go toolchain"
+    }
   ]
 }
