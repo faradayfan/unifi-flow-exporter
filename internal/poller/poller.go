@@ -96,7 +96,8 @@ type Poller struct {
 }
 
 // New validates the options and loads the state file, if any. A missing or
-// corrupt state file starts fresh; a corrupt one is reported to rec.
+// corrupt state file starts fresh; a corrupt one is reported to rec. Temporary
+// files left by a crash while saving the state are removed first.
 func New(src Source, out Emitter, rec Recorder, opt Options) (*Poller, error) {
 	if opt.MaxLookback < opt.Watch {
 		return nil, fmt.Errorf("poller: max lookback (%s) must be at least watch (%s)", opt.MaxLookback, opt.Watch)
@@ -118,6 +119,7 @@ func New(src Source, out Emitter, rec Recorder, opt Options) (*Poller, error) {
 		return t.C, t.Stop
 	}}
 	if opt.StatePath != "" {
+		removeStaleTemps(opt.StatePath)
 		st, found, err := loadState(opt.StatePath)
 		switch {
 		case err != nil:

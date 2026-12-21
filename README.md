@@ -315,7 +315,8 @@ again. To count connections without duplicates, take the highest `count` per `fl
   a restart loses and repeats nothing (a crash between delivering a batch and saving the state can
   repeat that one batch). A missing state file starts fresh; a corrupt one starts fresh with
   a warning and `unifi_flow_exporter_state_errors_total{kind="corrupt"}`; an unwritable one does
-  not stop delivery, it raises `{kind="write"}`.
+  not stop delivery, it raises `{kind="write"}`. Temporary `.state-*.tmp` files left in the state
+  file's directory by a crash while saving are deleted on start.
 - **Restart without a state file:** the exporter starts from `--initial-lookback` (5m). Lines
   from the last five minutes before the restart are written again, and flows from a longer
   downtime are never read.
@@ -351,6 +352,11 @@ again. To count connections without duplicates, take the highest `count` per `fl
   clock 20 minutes ahead exported 105 of 120 flows and 40 minutes ahead exported none. The
   symptom is a healthy exporter and missing lines; alert on
   `time() - unifi_flow_exporter_newest_record_timestamp_seconds` growing while the network is busy.
+  If the exporter's own clock jumps backwards, the next poll re-reads part of the window it had
+  already left and writes those lines again: up to the size of the jump, at most one `--watch`
+  window (in a test, a 10-minute jump repeated 8 of 10 records). While the clock is behind, newer
+  records are not read; once it is right they are read and nothing is lost. Correcting a jump of
+  more than `--max-lookback` raises `unifi_flow_exporter_dropped_total{reason="truncated"}` once.
 - **Memory.** One poll holds the whole watch window in memory (about 1 KB per record as a line).
   Measured peak memory of the binary: 420 records in the window (about 20,000 flows a day) 25 MiB;
   4,200 records 49 MiB; 12,500 records (ten times the volume after a 90-minute catch-up) 97 MiB;

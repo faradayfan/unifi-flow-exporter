@@ -50,6 +50,20 @@ func loadState(path string) (st state, found bool, err error) {
 	return st, true, nil
 }
 
+// tempPattern names saveState's temporary files.
+const tempPattern = ".state-*.tmp"
+
+// removeStaleTemps deletes temporary files that saveState left in the state
+// file's directory when the process stopped between writing and renaming. Only
+// one exporter uses a state directory, so none of them is in use. Failures are
+// ignored: a leftover file is harmless.
+func removeStaleTemps(path string) {
+	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(path), tempPattern))
+	for _, m := range matches {
+		_ = os.Remove(m)
+	}
+}
+
 // saveState writes the state atomically: temp file in the same directory,
 // fsync, rename. The file has mode 0600.
 func saveState(path string, st state) (err error) {
@@ -59,7 +73,7 @@ func saveState(path string, st state) (err error) {
 		return err
 	}
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".state-*.tmp")
+	f, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
 		return err
 	}
