@@ -7,6 +7,9 @@
 
 ## Checks
 
+- [ ] I am on `.github/VOUCHED.md` (pull requests from anyone else are closed without review; see
+      "Before you open a pull request" in CONTRIBUTING.md).
+- [ ] If an AI agent wrote or helped write this change, it says so here, with the agent's name.
 - [ ] `devbox run check` passes locally.
 - [ ] New behaviour has a test that fails without the change.
 - [ ] No real network data anywhere in the change: no real addresses, MAC addresses, device names or

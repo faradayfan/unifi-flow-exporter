@@ -1,0 +1,59 @@
+name: Request to contribute
+description: Ask to be added to the vouched list so your pull requests are reviewed
+title: "Request to contribute: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pull requests are reviewed only from people on the vouched list. This form is how to ask
+        to be added; see "Before you open a pull request" in CONTRIBUTING.md. Reporting a bug or
+        suggesting a change does not need this: use the other issue forms.
+
+        Do not paste real flow data, addresses, device names or domains.
+  - type: textarea
+    id: who
+    attributes:
+      label: Who are you?
+      description: A sentence or two about yourself and what you work on.
+    validations:
+      required: true
+  - type: input
+    id: elsewhere
+    attributes:
+      label: Where else can the maintainer find you?
+      description: A website, a profile, or a project you maintain, beyond this GitHub account.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: How do you use the exporter, or why do you care about it?
+      description: Your gateway and setup, in general terms, or what you want from the project.
+    validations:
+      required: true
+  - type: textarea
+    id: work
+    attributes:
+      label: What do you want to work on?
+      description: An existing issue (for example #12), or a short proposal. Say how you would test it.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Will an AI agent write or help write your changes?
+      options:
+        - "No"
+        - "Yes: I will say which one in each pull request"
+        - "Sometimes: I will say so in each pull request where it does"
+    validations:
+      required: true
+  - type: checkboxes
+    id: accept
+    attributes:
+      label: Before you send
+      options:
+        - label: I have read "Before you open a pull request" in CONTRIBUTING.md.
+          required: true
+        - label: I will answer for everything I or an agent submit, and answer review comments myself.
+          required: true
