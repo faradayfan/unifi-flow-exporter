@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,7 +82,7 @@ func TestGoldenKeepAll(t *testing.T) {
 	l := Map(ev(fullFlow()), keep())
 	golden(t, "keep.golden.json", l.JSON())
 	// compact form: key order is the documented one
-	if !strings.HasPrefix(string(l.JSON()), `{"time":"2026-12-19T10:30:15.123Z","schema_version":1,"flow_id":`) {
+	if !strings.HasPrefix(string(l.JSON()), `{"time":"2026-12-19T10:30:15.123Z","message":"blocked outgoing TCP 10.0.0.5:51234 -> 203.0.113.9:443 [PROTECTION: Block Example Region]","schema_version":1,"flow_id":`) {
 		t.Fatalf("unexpected start: %s", l.JSON())
 	}
 }
@@ -89,7 +90,7 @@ func TestGoldenKeepAll(t *testing.T) {
 func TestGoldenMinimalFlow(t *testing.T) {
 	f := unifi.Flow{ID: "id-1", Time: t0, Action: "blocked", Count: 1}
 	l := Map(poller.Event{Site: "default", Flow: f, CountDelta: 1}, keep())
-	want := `{"time":"2026-12-19T10:30:15.123Z","schema_version":1,"flow_id":"id-1","site":"default","action":"blocked","count":1,"count_delta":1,"update":false}`
+	want := `{"time":"2026-12-19T10:30:15.123Z","message":"blocked ? -> ?","schema_version":1,"flow_id":"id-1","site":"default","action":"blocked","count":1,"count_delta":1,"update":false}`
 	if string(l.JSON()) != want {
 		t.Fatalf("got  %s\nwant %s", l.JSON(), want)
 	}
@@ -489,5 +490,66 @@ func TestDropOmitsOUIHashKeepsIt(t *testing.T) {
 	m = decode(t, Map(ev(fullFlow()), Options{ClientIdentity: "drop", Destinations: "keep"}).JSON())
 	if _, ok := m["src_oui"]; ok {
 		t.Error("drop: src_oui present")
+	}
+}
+
+// The message names an outside end without an address by its region, an
+// IPv6 address with a port in brackets, and leaves out what was not sent (#26).
+func TestMessageFormats(t *testing.T) {
+	f := fullFlow()
+	f.Policies = nil
+	if got, want := Map(ev(f), Options{ClientIdentity: "keep", Destinations: "region-only"}).Message,
+		"blocked outgoing TCP 10.0.0.5:51234 -> ZZ"; got != want {
+		t.Errorf("region-only: %q, want %q", got, want)
+	}
+	f.Source = unifi.Endpoint{IP: "2001:db8::5", Port: 51234}
+	f.Destination = unifi.Endpoint{IP: "2001:db8::9"}
+	f.Direction, f.Protocol = "", "ICMP"
+	if got, want := Map(ev(f), keep()).Message, "blocked ICMP [2001:db8::5]:51234 -> 2001:db8::9"; got != want {
+		t.Errorf("IPv6: %q, want %q", got, want)
+	}
+}
+
+// No privacy mode lets the message show a value that the line's fields hide:
+// every value of the unfiltered line that appears in the message also appears
+// in the other fields of the filtered line (#26).
+func TestMessageShowsNothingTheFieldsHide(t *testing.T) {
+	in := unifi.Flow{
+		ID: "id-in", Time: t0, Action: "blocked", Direction: "incoming", Protocol: "TCP", Count: 1,
+		Source:      unifi.Endpoint{IP: "198.51.100.7", Port: 4000, Region: "ZZ"},
+		Destination: unifi.Endpoint{IP: "10.0.0.8", Port: 22, MAC: "02:00:00:00:00:02", DeviceName: "example-nas"},
+	}
+	local := fullFlow()
+	local.Direction = "local"
+	local.Destination = unifi.Endpoint{IP: "10.0.0.9", Port: 8443, MAC: "02:00:00:00:00:03"}
+	none := fullFlow()
+	none.Direction = ""
+	flows := map[string]unifi.Flow{"outgoing": fullFlow(), "incoming": in, "local": local, "no direction": none}
+	for fn, f := range flows {
+		var values []string
+		for k, v := range decode(t, Map(ev(f), keep()).JSON()) {
+			if s := fmt.Sprint(v); k != "message" && len(s) > 1 && s != "true" && s != "false" {
+				values = append(values, s)
+			}
+		}
+		for _, id := range []string{"keep", "hash", "drop"} {
+			for _, d := range []string{"keep", "no-domains", "region-only"} {
+				l := Map(ev(f), Options{ClientIdentity: id, Destinations: d, HashKey: []byte("k")})
+				msg := l.Message
+				if msg == "" {
+					t.Fatalf("%s %s/%s: no message", fn, id, d)
+				}
+				l.Message = ""
+				fields := string(l.JSON())
+				for _, v := range values {
+					if strings.Contains(msg, v) && !strings.Contains(fields, v) {
+						t.Errorf("%s %s/%s: message %q shows %q, which the fields hide", fn, id, d, msg, v)
+					}
+				}
+				if id == "hash" && !strings.Contains(msg, "h:") {
+					t.Errorf("%s hash/%s: message %q shows no hashed address", fn, d, msg)
+				}
+			}
+		}
 	}
 }

@@ -10,6 +10,7 @@ Each flow event is written as one line of JSON. Keys appear in the order below. 
 | Key | Type | Present | Privacy modes that affect it |
 |---|---|---|---|
 | `time` | string, RFC 3339 UTC, milliseconds | always | |
+| `message` | string, a one-line summary (see below) | always | Built from the other keys after every privacy option, so it shows no value they omit or hash |
 | `schema_version` | int | always | |
 | `flow_id` | string | always | |
 | `site` | string | always | |
@@ -74,6 +75,25 @@ Direction is compared without regard to case. Consequences:
   apply to the `src_*` fields and the identity rules to the local `dst_*` fields. On any other
   direction, including `local`, `region-only` omits the destination's address fields
   (`dst_ip`, `dst_port`, `dst_mac`, `dst_name`).
+
+## message
+
+A short text for log views that show one field as the line, for example:
+
+```
+blocked outgoing TCP 10.0.0.5:51234 -> 203.0.113.9:443 [PROTECTION: Block Example Region]
+```
+
+It is `action`, then `direction` and `protocol` when present, then source and destination, then
+`[policy_type: policy_name]` when a policy matched. Each end is `ip:port` (an IPv6 address in
+brackets), `ip` without a port, the region code when the address was omitted, or `?`. It is
+built from the line's own keys after the privacy options were applied, so a hashed address
+appears hashed and an omitted one does not appear. Its wording may change between releases;
+query the other keys, not this one.
+
+VictoriaLogs shows the key `_msg` as the line's text. Add `_msg_field=message` to the push URL
+(`--loki-url`) to use this key instead. Loki stores the line as written and shows the JSON, with
+`message` second, after `time`.
 
 ## Zero and absent
 

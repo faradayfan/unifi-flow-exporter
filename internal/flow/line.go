@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type PolicyRef struct {
 // Line is the output record. Field order is the documented key order.
 type Line struct {
 	TimeStr       string `json:"time"`
+	Message       string `json:"message"`
 	SchemaVersion int    `json:"schema_version"`
 	FlowID        string `json:"flow_id"`
 	Site          string `json:"site"`
@@ -139,7 +141,45 @@ func Map(ev poller.Event, o Options) Line {
 		l.IPSAffectedProduct, l.IPSDescription = ips.AffectedProduct, ips.Description
 	}
 	applyPrivacy(&l, f, o)
+	l.Message = summary(l)
 	return l
+}
+
+// summary is the line's one-line text, for log views that show a message
+// field. It reads only the line's fields after the privacy options were
+// applied, so it never shows a value they hide.
+func summary(l Line) string {
+	parts := []string{l.Action}
+	for _, s := range []string{l.Direction, l.Protocol} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	parts = append(parts, endpoint(l.SrcIP, l.SrcPort, l.SrcRegion), "->", endpoint(l.DstIP, l.DstPort, l.DstRegion))
+	switch {
+	case l.PolicyType != "" && l.PolicyName != "":
+		parts = append(parts, "["+l.PolicyType+": "+l.PolicyName+"]")
+	case l.PolicyType != "" || l.PolicyName != "":
+		parts = append(parts, "["+l.PolicyType+l.PolicyName+"]")
+	}
+	return strings.Join(parts, " ")
+}
+
+// endpoint is ip:port (an IPv6 address in brackets), the region when there is
+// no address, or "?".
+func endpoint(ip string, port int, region string) string {
+	switch {
+	case ip == "" && region != "":
+		return region
+	case ip == "":
+		return "?"
+	case port == 0:
+		return ip
+	}
+	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() {
+		ip = "[" + ip + "]"
+	}
+	return ip + ":" + strconv.Itoa(port)
 }
 
 // isPrivate reports whether ip is a private, loopback or link-local address.
