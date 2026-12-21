@@ -2,6 +2,7 @@ package poller
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -120,5 +121,81 @@ func TestStateFileMode0600(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(sp))
 	if len(entries) != 1 {
 		t.Errorf("leftover files in state dir: %v", entries)
+	}
+}
+
+// Leftover temporary files from a crash between writing and renaming the
+// state are removed on start; other files in the directory are kept (#17).
+func TestStaleStateTempFilesRemovedOnStart(t *testing.T) {
+	dir := t.TempDir()
+	stale := []string{".state-123.tmp", ".state-abc.tmp"}
+	kept := []string{"other.tmp", "state-1.tmp", ".state-1.json", "notes.txt"}
+	for _, n := range append(append([]string{}, stale...), kept...) {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newHarness(t, filepath.Join(dir, "state.json"))
+	for _, n := range stale {
+		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
+			t.Errorf("%s still there (err %v)", n, err)
+		}
+	}
+	for _, n := range kept {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s removed: %v", n, err)
+		}
+	}
+}
+
+// What the README says about the exporter's clock moving backwards (#17): a
+// jump back re-sends records from the part of the window that was already
+// left, at most one --watch window of them, and loses nothing once the clock
+// is right again. Putting right a jump of more than --max-lookback counts as
+// one truncation.
+func TestClockMovingBackwards(t *testing.T) {
+	for _, c := range []struct {
+		back      time.Duration
+		maxSent   int
+		truncated int
+	}{{10 * time.Minute, 10, 0}, {2 * time.Hour, 30, 1}} {
+		h := newHarness(t, "")
+		seen := map[string]int{}
+		take := func() int {
+			evs := h.out.take()
+			for _, e := range evs {
+				seen[e.Flow.ID]++
+			}
+			return len(evs)
+		}
+		// One record a minute for an hour, polled every minute.
+		for i := 0; i < 60; i++ {
+			h.put(fmt.Sprintf("r%02d", i), 30*time.Second, 1)
+			h.poll()
+			take()
+			h.clk.Advance(time.Minute)
+		}
+		h.clk.Advance(-c.back)
+		h.poll()
+		resent := take()
+		if resent > c.maxSent {
+			t.Errorf("back %s: %d records sent again, want at most %d", c.back, resent, c.maxSent)
+		}
+		// The clock is put right; new records keep coming.
+		h.clk.Advance(c.back)
+		for i := 60; i < 65; i++ {
+			h.put(fmt.Sprintf("r%02d", i), 30*time.Second, 1)
+			h.poll()
+			take()
+			h.clk.Advance(time.Minute)
+		}
+		for i := 0; i < 65; i++ {
+			if seen[fmt.Sprintf("r%02d", i)] == 0 {
+				t.Errorf("back %s: r%02d never sent", c.back, i)
+			}
+		}
+		if n := h.rec.droppedN("truncated"); n != c.truncated {
+			t.Errorf("back %s: truncated = %d, want %d", c.back, n, c.truncated)
+		}
 	}
 }
