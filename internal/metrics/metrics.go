@@ -25,7 +25,7 @@ var (
 	// The fixed label values, created at 0 by New so that increase() and
 	// rate() see the first occurrence.
 	pollErrorKinds  = []string{"auth", "api", "output", "network"}
-	droppedReasons  = []string{"truncated", "no_id", "count_decreased"}
+	droppedReasons  = []string{"truncated", "capped", "no_id", "count_decreased"}
 	stateErrorKinds = []string{"corrupt", "write"}
 )
 
@@ -63,7 +63,7 @@ func New(version string, sinks ...string) *Metrics {
 	m.connections = cv(ns+"connections_total", "Connections (sum of count deltas).", recordLabels...)
 	m.byRegion = cv(ns+"connections_by_region_total", "Connections by region of the outside end.", regionLabels...)
 	m.pollErrors = cv(ns+"exporter_poll_errors_total", "Failed polls by kind.", "kind")
-	m.dropped = cv(ns+"exporter_dropped_total", "Records not emitted, by reason.", "reason")
+	m.dropped = cv(ns+"exporter_dropped_total", "Records not emitted, by reason. truncated and capped count polls that lost an unknown number of records; no_id counts a record without an id on every poll that reads it.", "reason")
 	m.outErrs = cv(ns+"exporter_output_errors_total", "Failed writes by sink.", "sink")
 	m.lines = cv(ns+"exporter_lines_total", "Lines written by sink. A batch that is retried because another output failed is counted again.", "sink")
 	m.stateErrors = cv(ns+"exporter_state_errors_total", "State file errors by kind.", "kind")

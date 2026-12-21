@@ -325,6 +325,13 @@ again. To count connections without duplicates, take the highest `count` per `fl
 - **Watch window:** each poll looks back `--watch` (30m) so that the count of a recent flow can be
   seen growing. Growth that shows up after a flow has left that window is not reported. Records
   newer than `--settle` (15s) wait for the next poll.
+- **Very busy second:** when a window has more records than the gateway lists (10,000), the exporter
+  splits it in half and reads each half, down to one second. If a single second still has more,
+  the records beyond the gateway's limit are lost and
+  `unifi_flow_exporter_dropped_total{reason="capped"}` rises by one for that poll.
+- **Records without an id or time** cannot be exported or told apart. Each poll that reads one counts
+  it in `unifi_flow_exporter_dropped_total{reason="no_id"}`, so one such record adds up to
+  `--watch` divided by `--interval` (30 by default).
 - **One replica only.** The state file has no lock. Two exporters sharing a state file, or two
   exporters on one gateway, write every line twice. The Kubernetes Deployment uses
   `strategy: Recreate` so the old pod stops before the new one starts.
@@ -365,7 +372,7 @@ On `--listen` (default `:9108`) at `/metrics`. `/healthz` answers 200 while the 
 | `unifi_flow_connections_total` | same | Connections delivered (sum of `count_delta`) |
 | `unifi_flow_connections_by_region_total` | `site`, `action`, `direction`, `region` | Connections by country of the outside end |
 | `unifi_flow_exporter_poll_errors_total` | `kind` (`auth`, `api`, `output`, `network`) | Failed polls |
-| `unifi_flow_exporter_dropped_total` | `reason` (`truncated`, `no_id`, `count_decreased`) | Records not exported |
+| `unifi_flow_exporter_dropped_total` | `reason` (`truncated`, `capped`, `no_id`, `count_decreased`) | Records not exported |
 | `unifi_flow_exporter_output_errors_total` | `sink` | Failed writes |
 | `unifi_flow_exporter_lines_total` | `sink` | Lines written |
 | `unifi_flow_exporter_state_errors_total` | `kind` (`corrupt`, `write`) | State file problems |

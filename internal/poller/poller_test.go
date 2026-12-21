@@ -973,3 +973,61 @@ func TestShutdownCancelsAPollThatOutlivesTheGrace(t *testing.T) {
 		t.Fatalf("after the restart %d events were sent, want 1 (the abandoned batch)", len(evs))
 	}
 }
+
+// A window that is already at the one-second minimum and still has more
+// records than the gateway lists is used as is, and the loss is counted once
+// per poll, however many such windows the poll met (#5).
+func TestCappedOneSecondWindowIsCounted(t *testing.T) {
+	h := newHarness(t, "")
+	h.gw.SetCap(2)
+	for _, at := range []time.Duration{4 * time.Minute, 2 * time.Minute} {
+		for i := 0; i < 3; i++ {
+			h.gw.Put(fakegw.NewFlow(fmt.Sprintf("c%d-%d", at/time.Minute, i), t0.Add(-at), 1))
+		}
+	}
+	h.poll()
+	if n := len(h.out.take()); n != 4 {
+		t.Errorf("events = %d, want 4 (two of each crowded millisecond)", n)
+	}
+	if n := h.rec.droppedN("capped"); n != 1 {
+		t.Errorf("capped = %d after one poll, want 1", n)
+	}
+	h.clk.Advance(time.Minute)
+	h.poll()
+	if n := h.rec.droppedN("capped"); n != 2 {
+		t.Errorf("capped = %d after two polls, want 2", n)
+	}
+}
+
+// A window that fits is not counted as capped.
+func TestUncappedWindowIsNotCounted(t *testing.T) {
+	h := newHarness(t, "")
+	h.put("a", 2*time.Minute, 1)
+	h.poll()
+	if n := h.rec.droppedN("capped"); n != 0 {
+		t.Errorf("capped = %d, want 0", n)
+	}
+}
+
+// Records without an id cannot be told apart, so each poll that reads one
+// counts it (#5).
+func TestNoIDCountedOnEachPollThatReadsIt(t *testing.T) {
+	src := &stubSource{fn: func(int, unifi.Query) (unifi.Page, error) {
+		return unifi.Page{Skipped: 2}, nil
+	}}
+	clk := &clock{t: t0}
+	rec := &recRecorder{}
+	p, err := New(src, &recEmitter{}, rec, opts(clk, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		if _, err := p.PollOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if n := rec.droppedN("no_id"); n != 2*i {
+			t.Errorf("no_id = %d after poll %d, want %d", n, i, 2*i)
+		}
+		clk.Advance(time.Minute)
+	}
+}
