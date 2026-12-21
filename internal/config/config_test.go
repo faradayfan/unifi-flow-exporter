@@ -330,6 +330,26 @@ func TestMaskedHidesSecrets(t *testing.T) {
 	}
 }
 
+// The Loki sink scrubs the tenant ID from error text as a secret, so the
+// printed configuration and the startup log must hide it too (#20).
+func TestLokiTenantIDIsMasked(t *testing.T) {
+	const tenant = "example-tenant-7"
+	o := load(t, []string{"--loki-tenant-id=" + tenant}, minimal())
+	masked, logged := o.Masked(), strings.Join(o.logPairs(), " ")
+	for _, text := range []string{masked, logged} {
+		if strings.Contains(text, tenant) {
+			t.Errorf("output contains the tenant ID:\n%s", text)
+		}
+	}
+	if !strings.Contains(masked, "loki-tenant-id = ***\n") || !strings.Contains(logged, "loki-tenant-id=***") {
+		t.Errorf("tenant ID not shown as ***:\n%s\n%s", masked, logged)
+	}
+	// Unset stays empty, as for the other secrets, so *** always means "set".
+	if masked := load(t, nil, minimal()).Masked(); !strings.Contains(masked, "loki-tenant-id = \n") {
+		t.Errorf("unset tenant ID not empty:\n%s", masked)
+	}
+}
+
 func TestMarkdownTableListsEveryOption(t *testing.T) {
 	table := MarkdownTable()
 	if !strings.HasPrefix(table, "| Option | Flag | Environment variable | Default | Description |") {
