@@ -227,7 +227,7 @@ func TestFixedSeriesExistAtZero(t *testing.T) {
 	for _, k := range []string{"auth", "api", "output", "network"} {
 		want = append(want, `unifi_flow_exporter_poll_errors_total{kind="`+k+`"} 0`)
 	}
-	for _, r := range []string{"truncated", "no_id", "count_decreased"} {
+	for _, r := range []string{"truncated", "capped", "no_id", "count_decreased"} {
 		want = append(want, `unifi_flow_exporter_dropped_total{reason="`+r+`"} 0`)
 	}
 	for _, k := range []string{"corrupt", "write"} {

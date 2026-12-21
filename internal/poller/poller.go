@@ -34,7 +34,7 @@ type Emitter interface {
 // Recorder receives operational signals (implemented by metrics).
 type Recorder interface {
 	PollDone(d time.Duration, err error)
-	Dropped(reason string, n int) // "truncated", "no_id", "count_decreased"
+	Dropped(reason string, n int) // "truncated", "capped", "no_id", "count_decreased"
 	StateError(kind string)       // "corrupt", "write"
 	NewestRecord(t time.Time)
 }
@@ -227,10 +227,9 @@ func (p *Poller) poll(ctx context.Context) (Stats, error) {
 	stats.From = from
 
 	flows := map[string]unifi.Flow{}
-	skipped := 0
-	requests := 0
+	var fs fetchState
 	if !to.Before(from) {
-		if err := p.fetch(ctx, from, to, flows, &skipped, &requests); err != nil {
+		if err := p.fetch(ctx, from, to, flows, &fs); err != nil {
 			return stats, err
 		}
 	}
@@ -284,8 +283,13 @@ func (p *Poller) poll(ctx context.Context) (Stats, error) {
 		p.st.Floor = floor
 		p.rec.Dropped("truncated", 1)
 	}
-	if skipped > 0 {
-		p.rec.Dropped("no_id", skipped)
+	if fs.capped {
+		p.rec.Dropped("capped", 1)
+	}
+	if fs.skipped > 0 {
+		// Records without an id cannot be told apart, so one is counted on
+		// every poll that reads it.
+		p.rec.Dropped("no_id", fs.skipped)
 	}
 	if decreased > 0 {
 		p.rec.Dropped("count_decreased", decreased)
@@ -310,18 +314,26 @@ func (p *Poller) poll(ctx context.Context) (Stats, error) {
 	return stats, nil
 }
 
+// fetchState is what fetch reports about one poll's requests.
+type fetchState struct {
+	skipped  int  // records without an id or a time
+	requests int  // gateway requests sent
+	capped   bool // a window under one second still had more records than listed
+}
+
 // fetch reads every page for [from, to] into out (keeping the highest count per
 // id). When the gateway reports more records than it will list, the window is
-// split at its midpoint, down to one second.
-func (p *Poller) fetch(ctx context.Context, from, to time.Time, out map[string]unifi.Flow, skipped, requests *int) error {
+// split at its midpoint, down to one second; a shorter window is read as listed
+// and marked capped.
+func (p *Poller) fetch(ctx context.Context, from, to time.Time, out map[string]unifi.Flow, fs *fetchState) error {
 	var got []unifi.Flow
 	skip := 0
 	maxPages := maxTotal/p.opt.PageSize + 2
 	for pn := 0; ; pn++ {
-		if budget := p.requestBudget(); *requests >= budget {
+		if budget := p.requestBudget(); fs.requests >= budget {
 			return fmt.Errorf("poller: this poll needed more than %d gateway requests and was stopped, nothing was delivered: either the gateway keeps reporting more records than it lists, or --page-size (%d) is too small for the volume", budget, p.opt.PageSize)
 		}
-		*requests++
+		fs.requests++
 		page, err := p.src.Flows(ctx, p.opt.Site, unifi.Query{
 			From: from, To: to, PageNumber: pn, PageSize: p.opt.PageSize,
 			Actions: p.opt.Actions, Risks: p.opt.Risks, Directions: p.opt.Directions, PolicyTypes: p.opt.PolicyTypes,
@@ -329,12 +341,15 @@ func (p *Poller) fetch(ctx context.Context, from, to time.Time, out map[string]u
 		if err != nil {
 			return err
 		}
-		if page.OrMore && to.Sub(from) >= minSplit {
-			mid := from.Add(to.Sub(from) / 2).Truncate(time.Millisecond)
-			if err := p.fetch(ctx, from, mid, out, skipped, requests); err != nil {
-				return err
+		if page.OrMore {
+			if to.Sub(from) >= minSplit {
+				mid := from.Add(to.Sub(from) / 2).Truncate(time.Millisecond)
+				if err := p.fetch(ctx, from, mid, out, fs); err != nil {
+					return err
+				}
+				return p.fetch(ctx, mid.Add(time.Millisecond), to, out, fs)
 			}
-			return p.fetch(ctx, mid.Add(time.Millisecond), to, out, skipped, requests)
+			fs.capped = true
 		}
 		skip += page.Skipped
 		got = append(got, page.Flows...)
@@ -345,7 +360,7 @@ func (p *Poller) fetch(ctx context.Context, from, to time.Time, out map[string]u
 			return fmt.Errorf("poller: gateway still reports more pages after %d pages of %d", maxPages, p.opt.PageSize)
 		}
 	}
-	*skipped += skip
+	fs.skipped += skip
 	for _, f := range got {
 		if old, ok := out[f.ID]; !ok || f.Count > old.Count {
 			out[f.ID] = f
