@@ -211,3 +211,107 @@ func TestNonPositiveDeltaDoesNotPanic(t *testing.T) {
 		t.Errorf("by region = %v", v)
 	}
 }
+
+func scrape(t *testing.T, m *Metrics) string {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rr, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", nil))
+	return rr.Body.String()
+}
+
+// Every fixed label value exists at 0 from the start, so increase() and rate()
+// see the first error (#8).
+func TestFixedSeriesExistAtZero(t *testing.T) {
+	body := scrape(t, New("test", "stdout", "loki"))
+	var want []string
+	for _, k := range []string{"auth", "api", "output", "network"} {
+		want = append(want, `unifi_flow_exporter_poll_errors_total{kind="`+k+`"} 0`)
+	}
+	for _, r := range []string{"truncated", "no_id", "count_decreased"} {
+		want = append(want, `unifi_flow_exporter_dropped_total{reason="`+r+`"} 0`)
+	}
+	for _, k := range []string{"corrupt", "write"} {
+		want = append(want, `unifi_flow_exporter_state_errors_total{kind="`+k+`"} 0`)
+	}
+	for _, s := range []string{"stdout", "loki"} {
+		want = append(want, `unifi_flow_exporter_output_errors_total{sink="`+s+`"} 0`,
+			`unifi_flow_exporter_lines_total{sink="`+s+`"} 0`)
+	}
+	for _, w := range want {
+		if !strings.Contains(body, w+"\n") {
+			t.Errorf("missing %q", w)
+		}
+	}
+	// Only the outputs in use get per-sink series.
+	if body := scrape(t, New("test", "stdout")); strings.Contains(body, `sink="loki"`) {
+		t.Error("a series for an output that is not configured")
+	}
+}
+
+// Only the first policy of a record labels it (#8).
+func TestOnlyTheFirstPolicyLabels(t *testing.T) {
+	m := New("test")
+	e := ev(false, 2, "outgoing", "", "DE")
+	e.Flow.Policies = []unifi.Policy{{Type: "FIRST", InternalType: "first"}, {Type: "SECOND", InternalType: "second"}}
+	m.ObserveEvents([]poller.Event{e})
+	body := scrape(t, m)
+	if !strings.Contains(body, `policy_internal_type="first",policy_type="FIRST"`) {
+		t.Errorf("the first policy does not label the record:\n%s", body)
+	}
+	if strings.Contains(body, "SECOND") || strings.Contains(body, `"second"`) {
+		t.Errorf("the second policy labels a series:\n%s", body)
+	}
+}
+
+// Empty labels read "unknown", never an empty value (#8).
+func TestEmptyLabelsAreUnknown(t *testing.T) {
+	m := New("test")
+	m.ObserveEvents([]poller.Event{{CountDelta: 1, Flow: unifi.Flow{ID: "x"}}})
+	body := scrape(t, m)
+	for _, w := range []string{
+		`unifi_flow_records_total{action="unknown",direction="unknown",policy_internal_type="unknown",policy_type="unknown",risk="unknown",site="unknown"} 1`,
+		`unifi_flow_connections_by_region_total{action="unknown",direction="unknown",region="unknown",site="unknown"} 1`,
+	} {
+		if !strings.Contains(body, w+"\n") {
+			t.Errorf("missing %q in:\n%s", w, body)
+		}
+	}
+	if strings.Contains(body, `=""`) {
+		t.Errorf("an empty label value:\n%s", body)
+	}
+}
+
+// Ready while the last success is at most maxAge old, not ready one moment
+// later (#8).
+func TestReadyzBoundary(t *testing.T) {
+	m := New("test")
+	last := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return last }
+	m.PollDone(time.Second, nil)
+	for _, c := range []struct {
+		age  time.Duration
+		want int
+	}{{0, 200}, {3 * time.Minute, 200}, {3*time.Minute + time.Nanosecond, 503}, {time.Hour, 503}} {
+		now := last.Add(c.age)
+		rr := httptest.NewRecorder()
+		m.Readyz(3*time.Minute, func() time.Time { return now }).
+			ServeHTTP(rr, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/readyz", nil))
+		if rr.Code != c.want {
+			t.Errorf("age %s: %d, want %d", c.age, rr.Code, c.want)
+		}
+	}
+}
+
+// The help text says that a retried batch is counted again (#8).
+func TestLinesHelpExplainsRetries(t *testing.T) {
+	body := scrape(t, New("test", "loki"))
+	for _, ln := range strings.Split(body, "\n") {
+		if strings.HasPrefix(ln, "# HELP unifi_flow_exporter_lines_total ") {
+			if !strings.Contains(ln, "again") {
+				t.Errorf("help does not mention retries: %s", ln)
+			}
+			return
+		}
+	}
+	t.Error("no help line for lines_total")
+}

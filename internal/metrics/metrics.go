@@ -21,6 +21,12 @@ const ns = "unifi_flow_"
 var (
 	recordLabels = []string{"site", "action", "direction", "risk", "policy_type", "policy_internal_type"}
 	regionLabels = []string{"site", "action", "direction", "region"}
+
+	// The fixed label values, created at 0 by New so that increase() and
+	// rate() see the first occurrence.
+	pollErrorKinds  = []string{"auth", "api", "output", "network"}
+	droppedReasons  = []string{"truncated", "no_id", "count_decreased"}
+	stateErrorKinds = []string{"corrupt", "write"}
 )
 
 // Metrics holds the exporter's metrics in its own registry. It implements
@@ -43,8 +49,10 @@ var (
 	_ sink.OutputRecorder = (*Metrics)(nil)
 )
 
-// New returns Metrics with its own registry and the build_info gauge set.
-func New(version string) *Metrics {
+// New returns Metrics with its own registry and the build_info gauge set. The
+// error and drop counters are created at 0 for every fixed label value, and the
+// per-output counters for each name in sinks.
+func New(version string, sinks ...string) *Metrics {
 	m := &Metrics{reg: prometheus.NewRegistry(), now: time.Now}
 	cv := func(name, help string, labels ...string) *prometheus.CounterVec {
 		c := prometheus.NewCounterVec(prometheus.CounterOpts{Name: name, Help: help}, labels)
@@ -57,7 +65,7 @@ func New(version string) *Metrics {
 	m.pollErrors = cv(ns+"exporter_poll_errors_total", "Failed polls by kind.", "kind")
 	m.dropped = cv(ns+"exporter_dropped_total", "Records not emitted, by reason.", "reason")
 	m.outErrs = cv(ns+"exporter_output_errors_total", "Failed writes by sink.", "sink")
-	m.lines = cv(ns+"exporter_lines_total", "Lines written by sink.", "sink")
+	m.lines = cv(ns+"exporter_lines_total", "Lines written by sink. A batch that is retried because another output failed is counted again.", "sink")
 	m.stateErrors = cv(ns+"exporter_state_errors_total", "State file errors by kind.", "kind")
 	m.pollDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name: ns + "exporter_poll_duration_seconds", Help: "Duration of one poll.", Buckets: prometheus.DefBuckets})
@@ -69,6 +77,19 @@ func New(version string) *Metrics {
 		Name: ns + "exporter_build_info", Help: "Build information."}, []string{"version"})
 	m.reg.MustRegister(m.pollDuration, m.lastSuccess, m.newest, build)
 	build.WithLabelValues(version).Set(1)
+	for _, k := range pollErrorKinds {
+		m.pollErrors.WithLabelValues(k)
+	}
+	for _, r := range droppedReasons {
+		m.dropped.WithLabelValues(r)
+	}
+	for _, k := range stateErrorKinds {
+		m.stateErrors.WithLabelValues(k)
+	}
+	for _, s := range sinks {
+		m.outErrs.WithLabelValues(s)
+		m.lines.WithLabelValues(s)
+	}
 	return m
 }
 

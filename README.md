@@ -378,6 +378,9 @@ The record and connection counters are increased only after every output has acc
 a retried batch is counted once. `unifi_flow_exporter_lines_total` counts per output and does count
 repeated lines.
 
+The error, drop and per-output counters exist at 0 from the start, for every label value listed
+above and every output in `--output`, so `increase()` and `rate()` alerts also see the first error.
+
 ## Compatibility
 
 Which UniFi gateways and Network application versions have been tested, and what was observed, is
