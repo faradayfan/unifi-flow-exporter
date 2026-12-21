@@ -79,3 +79,24 @@ jobs:
           subject-name: ghcr.io/faradayfan/unifi-flow-exporter
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
+
+  # GitHub does not show a release on the issues its notes mention, so each
+  # issue linked in the notes gets a comment naming the release. Runs only
+  # after publish succeeded, so a failed release is never announced.
+  announce:
+    needs: [release-please, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Comment on the issues in the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          body="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          issues="$(grep -oE "github\.com/${GITHUB_REPOSITORY}/issues/[0-9]+" <<<"$body" | grep -oE '[0-9]+$' | sort -un || true)"
+          for n in $issues; do
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" \
+              --body "Released in [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})."
+          done
