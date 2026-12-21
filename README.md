@@ -244,9 +244,10 @@ Examples:
 UFE_OUTPUT=loki
 UFE_LOKI_URL=http://loki.example.net:3100
 
-# VictoriaLogs, through its Loki-compatible endpoint
+# VictoriaLogs, through its Loki-compatible endpoint; _msg_field makes the
+# message key the text VictoriaLogs shows for each line
 UFE_OUTPUT=loki
-UFE_LOKI_URL=http://victorialogs.example.net:9428/insert/loki/api/v1/push
+UFE_LOKI_URL=http://victorialogs.example.net:9428/insert/loki/api/v1/push?_msg_field=message
 
 # Both
 UFE_OUTPUT=stdout,loki

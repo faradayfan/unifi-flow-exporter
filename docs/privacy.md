@@ -14,6 +14,9 @@ Depending on the flow it can include:
 - the matching firewall policy, the application and category the gateway identified, byte and
   packet counts, and intrusion-prevention details.
 
+The `message` key repeats the addresses, ports and policy in one line of text. It is built after
+the privacy options are applied, so it never shows a value they hash or omit.
+
 By default (`--client-identity=keep --destinations=keep`) all of that is exported. By default only
 blocked flows are exported, which is a subset of traffic, but a list of blocked connections per
 device still shows what a device tried to do.

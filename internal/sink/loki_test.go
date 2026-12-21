@@ -208,6 +208,29 @@ func TestLokiURLWithOrWithoutPath(t *testing.T) {
 	}
 }
 
+// A query on the URL, such as VictoriaLogs' _msg_field, is sent with every
+// push, with or without the push path (#26).
+func TestLokiURLKeepsQuery(t *testing.T) {
+	for _, suffix := range []string{"?_msg_field=message", "/loki/api/v1/push?_msg_field=message"} {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Path + "?" + r.URL.RawQuery
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		s, err := NewLoki(LokiConfig{URL: srv.URL + suffix})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Write(context.Background(), []flow.Line{mkLine("a", "blocked", t0)}); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		if got != "/loki/api/v1/push?_msg_field=message" {
+			t.Errorf("URL %q: request %q", suffix, got)
+		}
+	}
+}
+
 func TestLokiNeverLogsSecrets(t *testing.T) {
 	const pw, tok, hv, tn = "s3cret-password", "s3cret-token", "s3cret-header", "tenant-secret-9"
 	// A server that echoes the credentials back in its body.
