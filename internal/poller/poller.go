@@ -55,7 +55,16 @@ type Options struct {
 	Actions, Risks, Directions, PolicyTypes               []string
 	StatePath                                             string // "" = memory only
 	Now                                                   func() time.Time
+	// ShutdownGrace is how long Run lets a poll that is running when ctx is
+	// done go on before cancelling it, so that a batch being written can
+	// finish and its state be saved. 0 cancels it at once.
+	ShutdownGrace time.Duration
 }
+
+// ErrPollCancelled is returned by Run when the poll that was running at
+// shutdown did not finish within Options.ShutdownGrace and was cancelled. Its
+// batch was not recorded as delivered, so it is sent again after a restart.
+var ErrPollCancelled = errors.New("poller: the running poll was cancelled at shutdown")
 
 // Stats describes one poll.
 type Stats struct {
@@ -126,15 +135,40 @@ func New(src Source, out Emitter, rec Recorder, opt Options) (*Poller, error) {
 
 // Run calls PollOnce every Interval until ctx is done, starting immediately.
 // Polls never overlap. A failed poll is reported to the Recorder and does not
-// stop Run. Run returns nil when ctx is done.
+// stop Run. When ctx is done no new poll starts; a running one may go on for
+// Options.ShutdownGrace before it is cancelled. Run returns nil, or
+// ErrPollCancelled if it had to cancel a poll. A poll cancelled that way is not
+// reported to the Recorder as failed: it is a shutdown, not an outage.
 func (p *Poller) Run(ctx context.Context) error {
 	if p.opt.Interval <= 0 {
 		return errors.New("poller: interval must be positive")
 	}
 	ticks, stop := p.newTicker(p.opt.Interval)
 	defer stop()
+	// Polls get their own context, cancelled only when the grace period after
+	// ctx is done has passed.
+	pollCtx, cancelPoll := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelPoll()
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-finished:
+			return
+		}
+		grace := time.NewTimer(p.opt.ShutdownGrace)
+		defer grace.Stop()
+		select {
+		case <-grace.C:
+			cancelPoll()
+		case <-finished:
+		}
+	}()
 	for {
-		_, _ = p.PollOnce(ctx)
+		if _, err := p.pollOnce(pollCtx, true); err != nil && pollCtx.Err() != nil {
+			return ErrPollCancelled
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -153,10 +187,19 @@ type update struct {
 
 // PollOnce performs one poll. On any error the state is unchanged.
 func (p *Poller) PollOnce(ctx context.Context) (Stats, error) {
+	return p.pollOnce(ctx, false)
+}
+
+// pollOnce is PollOnce; with shutdown set, a poll that fails because ctx was
+// cancelled is not reported to the Recorder.
+func (p *Poller) pollOnce(ctx context.Context, shutdown bool) (Stats, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	start := p.opt.Now()
 	stats, err := p.poll(ctx)
+	if err != nil && shutdown && ctx.Err() != nil {
+		return stats, err
+	}
 	p.rec.PollDone(p.opt.Now().Sub(start), err)
 	return stats, err
 }

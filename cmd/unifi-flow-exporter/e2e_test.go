@@ -67,6 +67,7 @@ type fakeLoki struct {
 	auth    []string
 	status  func(n int) int
 	errBody string
+	before  func() // called at the start of every push, outside the lock; set before start
 }
 
 type pushedLine struct {
@@ -79,6 +80,9 @@ type pushedLine struct {
 func newFakeLoki(t *testing.T, status func(n int) int) *fakeLoki {
 	l := &fakeLoki{status: status}
 	l.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if l.before != nil {
+			l.before()
+		}
 		body, _ := io.ReadAll(r.Body)
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -378,6 +382,107 @@ func TestGracefulShutdownLogsOut(t *testing.T) {
 	reqs := gw.Requests()
 	if len(reqs) == 0 || reqs[len(reqs)-1] != "POST /api/auth/logout" {
 		t.Errorf("requests end with %v, want a logout", reqs)
+	}
+}
+
+// countReq counts the requests equal to want.
+func countReq(reqs []string, want string) int {
+	n := 0
+	for _, r := range reqs {
+		if r == want {
+			n++
+		}
+	}
+	return n
+}
+
+// holdFirstPush makes loki's first push wait until release is closed, and
+// closes the returned channel when that push arrives.
+func holdFirstPush(t *testing.T, loki *fakeLoki) (entered, release chan struct{}) {
+	t.Helper()
+	entered, release = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	loki.before = func() { once.Do(func() { close(entered); <-release }) }
+	return entered, release
+}
+
+func waitChan(t *testing.T, what string, c chan struct{}) {
+	t.Helper()
+	select {
+	case <-c:
+	case <-time.After(waitMax):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// A shutdown while a batch is being written lets the write finish, saves the
+// state, and still logs out; a restart sends nothing twice (#6).
+func TestShutdownDuringAWriteFinishesItAndLogsOut(t *testing.T) {
+	gw := fakegw.New(t)
+	loki := newFakeLoki(t, always204)
+	entered, release := holdFirstPush(t, loki)
+	state := filepath.Join(t.TempDir(), "state.json")
+	newFlows(gw, 1)
+	e := start(t, gw, loki, "--state-file="+state)
+	waitChan(t, "the first push", entered)
+	e.cancel() // the shutdown signal arrives during the write
+	close(release)
+	if code := e.stop(); code != 0 {
+		t.Fatalf("exit code %d: %s", code, e.stderr.String())
+	}
+	if n := loki.count(); n != 1 {
+		t.Fatalf("lines delivered = %d, want 1", n)
+	}
+	if strings.Contains(e.stderr.String(), "poll failed") {
+		t.Errorf("a poll that finished during shutdown was logged as failed: %s", e.stderr.String())
+	}
+	reqs := gw.Requests()
+	if len(reqs) == 0 || reqs[len(reqs)-1] != "POST /api/auth/logout" {
+		t.Errorf("requests end with %v, want a logout", reqs)
+	}
+
+	loki2 := newFakeLoki(t, always204)
+	e2 := start(t, gw, loki2, "--state-file="+state)
+	polls := countReq(gw.Requests(), flowRequest)
+	waitFor(t, "two more polls", func() bool { return countReq(gw.Requests(), flowRequest) >= polls+2 })
+	_ = e2.stop()
+	if n := loki2.count(); n != 0 {
+		t.Fatalf("after the restart %d lines were sent again, want 0", n)
+	}
+}
+
+// A poll that outlives the grace period is cancelled, logged at info level and
+// not counted as a poll error (#6).
+func TestShutdownCancelledPollIsLoggedNotCounted(t *testing.T) {
+	old := shutdownGrace
+	shutdownGrace = 50 * time.Millisecond
+	t.Cleanup(func() { shutdownGrace = old })
+	gw := fakegw.New(t)
+	loki := newFakeLoki(t, always204)
+	entered, release := holdFirstPush(t, loki)
+	t.Cleanup(func() { close(release) })
+	newFlows(gw, 1)
+	e := start(t, gw, loki)
+	waitChan(t, "the first push", entered)
+	if code := e.stop(); code != 0 {
+		t.Fatalf("exit code %d: %s", code, e.stderr.String())
+	}
+	logs := e.stderr.String()
+	if strings.Contains(logs, "poll failed") {
+		t.Errorf("the cancelled poll was logged as failed: %s", logs)
+	}
+	found := false
+	for _, ln := range strings.Split(logs, "\n") {
+		var rec struct{ Level, Msg string }
+		if json.Unmarshal([]byte(ln), &rec) == nil && strings.Contains(rec.Msg, "cancelled") {
+			found = true
+			if rec.Level != "INFO" {
+				t.Errorf("cancelled poll logged at %s, want INFO: %s", rec.Level, ln)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no log line about the cancelled poll: %s", logs)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -65,14 +66,49 @@ func (e *recEmitter) take() []Event {
 	return out
 }
 
-type recRecorder struct {
-	mu      sync.Mutex
-	dropped map[string]int
-	stateEr map[string]int
+// gateEmitter blocks its first Emit until release is closed or ctx is done,
+// and closes entered when that Emit starts.
+type gateEmitter struct {
+	recEmitter
+	entered, release chan struct{}
+	once             sync.Once
 }
 
-func (r *recRecorder) PollDone(time.Duration, error) {}
-func (r *recRecorder) NewestRecord(time.Time)        {}
+func newGateEmitter() *gateEmitter {
+	return &gateEmitter{entered: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (g *gateEmitter) Emit(ctx context.Context, evs []Event) error {
+	g.once.Do(func() { close(g.entered) })
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return g.recEmitter.Emit(ctx, evs)
+}
+
+type recRecorder struct {
+	mu       sync.Mutex
+	dropped  map[string]int
+	stateEr  map[string]int
+	pollErrs int
+}
+
+func (r *recRecorder) PollDone(_ time.Duration, err error) {
+	if err != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.pollErrs++
+	}
+}
+
+func (r *recRecorder) pollErrN() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pollErrs
+}
+func (r *recRecorder) NewestRecord(time.Time) {}
 func (r *recRecorder) Dropped(reason string, n int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -854,5 +890,86 @@ func TestDecreaseWithMovedTimeKeepsLaterTime(t *testing.T) {
 	}
 	if total != 5 {
 		t.Fatalf("sum of count_delta = %d, want 5 (no re-emission)", total)
+	}
+}
+
+// runUntilEmit starts Run with the given grace over a gated emitter and waits
+// until the first poll is inside Emit.
+func runUntilEmit(t *testing.T, h *harness, state string, grace time.Duration) (*gateEmitter, context.CancelFunc, chan error) {
+	t.Helper()
+	gate := newGateEmitter()
+	o := opts(h.clk, state)
+	o.ShutdownGrace = grace
+	p, err := New(h.cl, gate, h.rec, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx) }()
+	select {
+	case <-gate.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the poll never reached Emit")
+	}
+	return gate, cancel, done
+}
+
+func waitRun(t *testing.T, done chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return")
+		return nil
+	}
+}
+
+// Shutdown between Emit and the state save: the running poll finishes within
+// the grace period and saves its state, so a restart sends nothing twice (#6).
+func TestShutdownLetsTheRunningPollFinish(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state.json")
+	h := newHarness(t, state)
+	h.put("a", 2*time.Minute, 3)
+	gate, cancel, done := runUntilEmit(t, h, state, 10*time.Second)
+	cancel() // the shutdown signal arrives while the batch is being written
+	close(gate.release)
+	if err := waitRun(t, done); err != nil {
+		t.Fatalf("Run = %v, want nil: the poll finished within the grace period", err)
+	}
+	if evs := gate.take(); len(evs) != 1 {
+		t.Fatalf("delivered %d events, want 1", len(evs))
+	}
+	if n := h.rec.pollErrN(); n != 0 {
+		t.Errorf("poll errors = %d, want 0", n)
+	}
+	h.restart(state)
+	h.poll()
+	if evs := h.out.take(); len(evs) != 0 {
+		t.Fatalf("after the restart %d events were sent again, want 0: %+v", len(evs), evs)
+	}
+}
+
+// A poll still running when the grace period ends is cancelled. That is not a
+// poll error, and since nothing was saved the batch is sent after the restart:
+// delivery stays at least once (#6).
+func TestShutdownCancelsAPollThatOutlivesTheGrace(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state.json")
+	h := newHarness(t, state)
+	h.put("a", 2*time.Minute, 3)
+	_, cancel, done := runUntilEmit(t, h, state, 20*time.Millisecond)
+	cancel() // the gate is never released
+	if err := waitRun(t, done); !errors.Is(err, ErrPollCancelled) {
+		t.Fatalf("Run = %v, want ErrPollCancelled", err)
+	}
+	if n := h.rec.pollErrN(); n != 0 {
+		t.Errorf("poll errors = %d, want 0: cancellation by shutdown is not a poll error", n)
+	}
+	h.restart(state)
+	h.poll()
+	if evs := h.out.take(); len(evs) != 1 {
+		t.Fatalf("after the restart %d events were sent, want 1 (the abandoned batch)", len(evs))
 	}
 }

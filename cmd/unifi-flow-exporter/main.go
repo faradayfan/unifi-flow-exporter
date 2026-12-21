@@ -32,9 +32,15 @@ const (
 	maxAuthBackoff  = 30 * time.Minute
 )
 
+// shutdownGrace is how long a running poll may go on after the shutdown signal.
+var shutdownGrace = shutdownTimeout // replaced in tests
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// After the first signal the default handling comes back, so a second
+	// SIGINT or SIGTERM ends the process at once, even during the grace period.
+	context.AfterFunc(ctx, stop)
 	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
@@ -102,7 +108,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		Site: cfg.Site, Interval: cfg.PollInterval, Settle: cfg.Settle, Watch: cfg.Watch,
 		InitialLookback: cfg.InitialLookback, MaxLookback: cfg.MaxLookback, PageSize: cfg.PageSize,
 		Actions: cfg.Actions, Risks: cfg.Risks, Directions: cfg.Directions, PolicyTypes: cfg.PolicyTypes,
-		StatePath: cfg.StateFile,
+		StatePath: cfg.StateFile, ShutdownGrace: shutdownGrace,
 	})
 	if err != nil {
 		return fail("poller configuration failed", err)
@@ -131,7 +137,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			cancel()
 		}
 	}()
-	_ = p.Run(ctx) // returns when ctx is done
+	// Returns when ctx is done and the running poll has finished, or after the
+	// grace period.
+	if err := p.Run(ctx); errors.Is(err, poller.ErrPollCancelled) {
+		log.Info("the running poll did not finish within the shutdown grace period and was cancelled; its lines are sent again after a restart",
+			"grace", shutdownGrace.String())
+	}
 
 	log.Info("shutting down")
 	sctx, scancel := context.WithTimeout(context.Background(), shutdownTimeout)
