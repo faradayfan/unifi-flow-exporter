@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,6 +172,95 @@ func TestReloginOnce(t *testing.T) {
 	}
 	if n := count(s.Requests(), "POST /api/auth/login"); n != 2 {
 		t.Fatalf("logins = %d, want 2 (one initial, one re-login): %v", n, s.Requests())
+	}
+}
+
+// A 403 on the flow request (for example a stale CSRF token) is repaired like
+// a 401: one new login and one repeat of the request (#4).
+func TestReloginAfter403(t *testing.T) {
+	s := fakegw.New(t)
+	s.Put(fakegw.NewFlow("id-1", base, 1))
+	c := newClient(t, s, nil)
+	if _, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10}); err != nil {
+		t.Fatal(err)
+	}
+	s.FailNext(1, http.StatusForbidden)
+	page, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10})
+	if err != nil {
+		t.Fatalf("err = %v, want the request repeated after a new login", err)
+	}
+	if len(page.Flows) != 1 {
+		t.Fatalf("flows = %d", len(page.Flows))
+	}
+	if n := count(s.Requests(), "POST /api/auth/login"); n != 2 {
+		t.Fatalf("logins = %d, want 2 (one initial, one after the 403): %v", n, s.Requests())
+	}
+}
+
+// A 403 that survives the new login is an auth error, so it joins the
+// back-off, and the session is dropped so the next call logs in again (#4).
+func TestRepeated403AfterLoginIsErrAuth(t *testing.T) {
+	s := fakegw.New(t)
+	c := newClient(t, s, nil)
+	s.FailNext(2, http.StatusForbidden)
+	_, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10})
+	if !errors.Is(err, unifi.ErrAuth) {
+		t.Fatalf("err = %v, want ErrAuth", err)
+	}
+	if n := count(s.Requests(), "POST /api/auth/login"); n != 2 {
+		t.Fatalf("logins = %d, want 2: %v", n, s.Requests())
+	}
+	if _, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(s.Requests(), "POST /api/auth/login"); n != 3 {
+		t.Fatalf("logins = %d, want 3: the failed session must not be reused", n)
+	}
+}
+
+// A 429 on the flow request joins the back-off (ErrAuth) but keeps the
+// session: a rate limit says nothing about the login (#4).
+func TestFlow429IsErrAuthAndKeepsSession(t *testing.T) {
+	s := fakegw.New(t)
+	c := newClient(t, s, nil)
+	if _, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10}); err != nil {
+		t.Fatal(err)
+	}
+	s.FailNext(1, http.StatusTooManyRequests)
+	_, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10})
+	if !errors.Is(err, unifi.ErrAuth) || !strings.Contains(err.Error(), "429") {
+		t.Fatalf("err = %v, want ErrAuth naming HTTP 429", err)
+	}
+	if _, err := c.Flows(context.Background(), site, unifi.Query{PageSize: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(s.Requests(), "POST /api/auth/login"); n != 1 {
+		t.Fatalf("logins = %d, want 1: a 429 must not cost a new login", n)
+	}
+}
+
+// A login without a CSRF token is accepted (a controller may not use one),
+// but when the requests that follow are refused the error says why (#4).
+func TestLoginWithoutCSRFTokenIsNamedWhenRefused(t *testing.T) {
+	var logins atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/login" {
+			logins.Add(1)
+			return // 200, no X-Csrf-Token
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	c, err := unifi.New(unifi.Config{BaseURL: srv.URL, Username: testUser, Password: testPass, InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Flows(context.Background(), site, unifi.Query{})
+	if !errors.Is(err, unifi.ErrAuth) || !strings.Contains(err.Error(), "no CSRF token") {
+		t.Fatalf("err = %v, want ErrAuth naming the missing CSRF token", err)
+	}
+	if n := logins.Load(); n != 2 {
+		t.Fatalf("logins = %d, want 2", n)
 	}
 }
 

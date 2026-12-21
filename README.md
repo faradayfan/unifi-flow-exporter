@@ -182,8 +182,11 @@ versions may name things differently.
      "View only · Network", and **Admin Privileges** shows **Custom** with **Network** at **View**
      and everything else at **None**, locked by the role.
 
-If the gateway rejects the credentials, the exporter waits before it tries again: one poll
-interval at first, doubling up to 30 minutes, which reduces the risk of locking the account.
+If the gateway stops accepting the session (HTTP 401 or 403 on the flow request, for example
+after it expires the session or its CSRF token), the exporter logs in again once and repeats the
+request. If the gateway rejects the credentials, refuses the new session too, or rate-limits a
+request (HTTP 429), the exporter waits before it tries again: one poll interval at first,
+doubling up to 30 minutes, which reduces the risk of locking the account.
 `unifi_flow_exporter_poll_errors_total{kind="auth"}` rises while this happens.
 
 Give the user name and password by environment variable or file, never by flag (the exporter
