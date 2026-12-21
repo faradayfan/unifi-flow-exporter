@@ -45,6 +45,18 @@ expect_fail upper_mac "mac $(tr a-f A-F <<<"$bad_mac")"
 expect_pass allowed "ip $good_ip mac $good_mac and 10.1.2.3 198.51.100.4 203.0.113.9 0.0.0.0 127.0.0.1"
 expect_pass version_like "go 1.27.4 and v0.1.0"
 
+# MACs written without separators or in dotted groups of four (#24). A run of
+# twelve hex digits after a hyphen (a UUID's last group, a Go pseudo-version) and
+# a run of only decimal digits are not MACs.
+expect_fail bare_mac "mac aabb""ccddeeff"
+expect_fail bare_mac_upper "mac=AABB""CCDDEEFF;"
+expect_fail dotted_mac "mac aabb.ccdd"".eeff"
+expect_fail dotted_mac_reordered "mac 0000.02aa"".bbcc"
+expect_pass bare_mac_allowed "mac 020000""aabbcc and 020000""AABBCC"
+expect_pass dotted_mac_allowed "mac 0200.00aa"".bbcc"
+expect_pass uuid_and_pseudo "id 11111111-2222-3333-4444-5555""55555555 v0.0.0-20261201000000-a7dc8b""61c822"
+expect_pass decimal_run "bytes 1234567""89012"
+
 # Adjacent addresses, trailing dots, dotted suffixes/prefixes and longer runs.
 expect_fail adjacent_space "10.0.0.1 $bad_ip"
 expect_fail adjacent_comma "192.0.2.1,172.""16.0.5"

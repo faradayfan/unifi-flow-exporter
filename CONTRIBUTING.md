@@ -64,6 +64,11 @@ values only:
 - no real passwords, tokens or keys, not even as examples: use obvious placeholders.
 
 `scripts/check-fixtures.sh` enforces the address rules and runs as part of `devbox run check`.
+It reads any run of four dot-separated numbers as an IPv4 address, so a four-part version number
+(major, minor, patch and build, separated by dots) fails the scan: write versions with three parts,
+or use a different example.
+It recognises MAC addresses with colons or hyphens, in dotted groups of four and as twelve bare
+hex digits.
 Never paste output from your own gateway into an issue, pull request or fixture.
 
 ## The option table

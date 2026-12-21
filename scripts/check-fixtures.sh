@@ -2,7 +2,11 @@
 # Fails when any file under ROOT (default: repository root) contains an IPv4
 # address outside the documentation ranges (192.0.2.0/24, 198.51.100.0/24,
 # 203.0.113.0/24), 10.0.0.0/8, 0.0.0.0 and 127.0.0.0/8, or a MAC address that
-# does not start with 02:00:00. Walks the file tree; no git required.
+# does not start with 02:00:00. MACs are recognised with colons or hyphens
+# (02:00:00:aa:bb:cc), in dotted groups (0200.00aa.bbcc) and as twelve bare hex
+# digits (020000aabbcc); a bare run after a hyphen (a UUID's last group, a Go
+# pseudo-version) or of decimal digits only is not taken as a MAC. Walks the file
+# tree; no git required.
 # Every file is scanned as bytes (locale independent). Any run of four or more
 # dot-separated numbers is checked in every window of four consecutive octets.
 # Directories .git, .superpowers, .devbox and dist directly under ROOT are skipped.
@@ -62,6 +66,16 @@ while IFS= read -r -d '' file; do
       status=1
     fi
   done < <(grep -aoE '([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}' "$file" 2>/dev/null)
+  while IFS= read -r run; do
+    [[ -z "$run" ]] && continue
+    hex="$(tr -cd '0-9A-Fa-f' <<<"$run" | tr 'A-F' 'a-f')"
+    hex="${hex: -12}"
+    [[ "$hex" =~ ^[0-9]+$ ]] && continue # a number, not a MAC
+    if [[ "$hex" != 020000* ]]; then
+      echo "$file: disallowed MAC address ${run//[^0-9A-Fa-f.]/}"
+      status=1
+    fi
+  done < <(grep -aoE '(^|[^0-9A-Za-z.-])([0-9A-Fa-f]{12}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})([^0-9A-Za-z.-]|$)' "$file" 2>/dev/null)
 done < <(find "$root" \( -path "$root/.git" -o -path "$root/.superpowers" -o -path "$root/.devbox" -o -path "$root/dist" \) -prune -o -type f -print0 2>"$errf")
 
 if [[ -s "$errf" ]]; then
