@@ -328,8 +328,12 @@ again. To count connections without duplicates, take the highest `count` per `fl
 - **One replica only.** The state file has no lock. Two exporters sharing a state file, or two
   exporters on one gateway, write every line twice. The Kubernetes Deployment uses
   `strategy: Recreate` so the old pod stops before the new one starts.
-- **Shutdown:** on SIGTERM or SIGINT the exporter logs out of the gateway and stops the HTTP
-  server, waiting up to 10 seconds.
+- **Shutdown:** on SIGTERM or SIGINT the exporter starts no new poll. A poll that is running
+  (for example writing a batch to Loki) may finish within 10 seconds, so its lines are not sent
+  again after a restart; if it takes longer it is cancelled, logged at info level, and its lines
+  are sent again after the restart. A cancelled poll is not counted in
+  `unifi_flow_exporter_poll_errors_total`. The exporter then logs out of the gateway and stops the
+  HTTP server, waiting up to 10 seconds more. A second SIGTERM or SIGINT exits at once.
 
 ## Requirements and sizing
 
