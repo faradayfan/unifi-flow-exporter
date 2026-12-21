@@ -81,7 +81,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if err != nil {
 		return fail("gateway client configuration failed", err)
 	}
-	m := metrics.New(version.String())
+	m := metrics.New(version.String(), cfg.Outputs...)
 
 	var sinks []sink.Sink
 	for _, name := range cfg.Outputs {
