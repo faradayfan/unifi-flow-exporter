@@ -87,7 +87,7 @@ container log. Replace the example values. The password goes in a file that only
 and the container runs as your user so it can read that file and write the state directory.
 
 ```sh
-mkdir -p ufe/state && cd ufe   # the commands below run from this directory
+mkdir -p ufe/state && cd ufe   # moves this shell into ufe: the commands below use $PWD, so run them here
 # Asks for the password without showing it, and saves it in a file only you can read.
 ( umask 077; printf 'Gateway password: '; stty -echo; IFS= read -r pw; stty echo; echo
   printf '%s' "$pw" > unifi_password )
@@ -159,10 +159,28 @@ Neither the password nor the key is accepted as a flag. A key the gateway refuse
 
 ## Creating a view-only UniFi user
 
-Create a local user on the gateway with a view-only role for the Network application (not an
-administrator), and give it a long random password. The exporter sends only the
-login, logout and traffic-flows requests, so it needs no write permission, and a view-only role
-means a leaked password cannot change your network.
+The exporter sends only the login, logout and traffic-flows requests, so it needs no write
+permission. Give it a user of its own with a role that can only view the Network application:
+then a leaked password cannot change your network.
+
+Checked on a Dream Machine Special Edition with UniFi OS 6.0.19 and Network 11.1.61; other
+versions may name things differently.
+
+1. Create a custom role (here named `read-only`):
+   - **Role Type:** Admin. The privileges below are what keep it read-only.
+   - **Admin Privileges:** **Network** set to **View**, and every other application
+     (**Management & People**, **Protect**, and any others your console lists) set to **None**.
+     **Open Expanded View** should show every Network area, from **Devices** to **CyberSecure**,
+     at **View**.
+   - **Endpoint Services:** **One-Click WiFi** and **One-Click VPN** off.
+2. Create a user for the exporter:
+   - **Account Type:** Admin.
+   - **Management Type:** **Local Only**, so the account cannot sign in through the cloud and
+     has a user name and password the exporter can use.
+   - **Username** and a long random **Password**.
+   - **Roles:** **Assign Roles** and choose the role from step 1. It should then read
+     "View only · Network", and **Admin Privileges** shows **Custom** with **Network** at **View**
+     and everything else at **None**, locked by the role.
 
 If the gateway rejects the credentials, the exporter waits before it tries again: one poll
 interval at first, doubling up to 30 minutes, which reduces the risk of locking the account.
@@ -242,9 +260,9 @@ beats the environment, and the environment beats the default. Run `unifi-flow-ex
 <!-- options:start -->
 | Option | Flag | Environment variable | Default | Description |
 | --- | --- | --- | --- | --- |
-| unifi-url | `--unifi-url` | `UFE_UNIFI_URL` |  | Address of the gateway, for example `https://192.0.2.1`. Required. |
+| unifi-url | `--unifi-url` | `UFE_UNIFI_URL` |  | Address of the gateway, for example `https://192.0.2.1`: https, the host and an optional port, with no path (a path in front of the API goes in `--unifi-path-prefix`). Required. |
 | unifi-path-prefix | `--unifi-path-prefix` | `UFE_UNIFI_PATH_PREFIX` | `/proxy/network` | Path in front of the gateway's network API; set to `/` for a standalone controller (an empty value means unset). |
-| site | `--site` | `UFE_SITE` | `default` | UniFi site to read. |
+| site | `--site` | `UFE_SITE` | `default` | UniFi site to read. Letters, digits, underscore and hyphen only. |
 | unifi-username | `--unifi-username` | `UFE_UNIFI_USERNAME` or `UFE_UNIFI_USERNAME_FILE` |  | Gateway user name. Required unless an API key is set. Shown masked in the configuration. |
 | unifi-password |  | `UFE_UNIFI_PASSWORD` or `UFE_UNIFI_PASSWORD_FILE` |  | Gateway password. Required unless an API key is set. Environment or file only, never a flag. |
 | unifi-api-key |  | `UFE_UNIFI_API_KEY` or `UFE_UNIFI_API_KEY_FILE` |  | Gateway API key, used instead of the user name and password (set one way or the other, not both). Sent in the `X-API-KEY` header; the exporter does not log in. Environment or file only, never a flag. |
