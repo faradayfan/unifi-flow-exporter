@@ -1,41 +1,41 @@
 {
   "lockfile_version": "1",
   "packages": {
-    "cosign@3.1.6": {
-      "last_modified": "2026-12-17T07:46:21Z",
-      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#cosign",
+    "cosign@3.1.7": {
+      "last_modified": "2026-12-24T13:03:40Z",
+      "resolved": "github:NixOS/nixpkgs/c6886d43ba48ee635b6fdd0959ce725b4d72efd2#cosign",
       "source": "devbox-search",
-      "version": "3.1.6",
+      "version": "3.1.7",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/d959qbf3hklx3v4vf4wmh5w88l1srry1-cosign-3.1.6",
+              "path": "/nix/store/jmav0gk7bilc1cv53c2f2cxm897yd8da-cosign-3.1.7",
               "default": true
             }
           ],
-          "store_path": "/nix/store/d959qbf3hklx3v4vf4wmh5w88l1srry1-cosign-3.1.6"
+          "store_path": "/nix/store/jmav0gk7bilc1cv53c2f2cxm897yd8da-cosign-3.1.7"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/jwdgsq98nmb5jzqsjr1cgy9142bvkjn0-cosign-3.1.6",
+              "path": "/nix/store/lx6517m21avkqa1ipxj53x9ssrrkpdfv-cosign-3.1.7",
               "default": true
             }
           ],
-          "store_path": "/nix/store/jwdgsq98nmb5jzqsjr1cgy9142bvkjn0-cosign-3.1.6"
+          "store_path": "/nix/store/lx6517m21avkqa1ipxj53x9ssrrkpdfv-cosign-3.1.7"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/sw7nhbd0jfkkkkdc31sif0kv0c3ng1id-cosign-3.1.6",
+              "path": "/nix/store/jzj6d6xzdrsi7d4p8vcp7bpb1yc7w34x-cosign-3.1.7",
               "default": true
             }
           ],
-          "store_path": "/nix/store/sw7nhbd0jfkkkkdc31sif0kv0c3ng1id-cosign-3.1.6"
+          "store_path": "/nix/store/jzj6d6xzdrsi7d4p8vcp7bpb1yc7w34x-cosign-3.1.7"
         }
       }
     },

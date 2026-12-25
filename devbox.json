@@ -5,7 +5,7 @@
     "golangci-lint@2.16.0",
     "govulncheck@1.11.0",
     "goreleaser@2.20.6",
-    "cosign@3.1.6",
+    "cosign@3.1.7",
     "kubeconform@0.8.0",
     "syft@1.57.2"
   ],
