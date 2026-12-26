@@ -233,41 +233,41 @@
         }
       }
     },
-    "syft@1.57.2": {
-      "last_modified": "2026-12-17T07:46:21Z",
-      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#syft",
+    "syft@1.58.0": {
+      "last_modified": "2026-12-24T13:03:40Z",
+      "resolved": "github:NixOS/nixpkgs/c6886d43ba48ee635b6fdd0959ce725b4d72efd2#syft",
       "source": "devbox-search",
-      "version": "1.57.2",
+      "version": "1.58.0",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/hil40ia7l9l641y0k4j3f6ilj5i94ycp-syft-1.57.2",
+              "path": "/nix/store/y9kynzjg7v1mb0mncg1ydmmx3kysj1dq-syft-1.58.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/hil40ia7l9l641y0k4j3f6ilj5i94ycp-syft-1.57.2"
+          "store_path": "/nix/store/y9kynzjg7v1mb0mncg1ydmmx3kysj1dq-syft-1.58.0"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/4qhxkv712jx8drqq64x7by547yqwlrxj-syft-1.57.2",
+              "path": "/nix/store/jfbj0bkvg7zgp9xx9yvir0x4xj82p8mv-syft-1.58.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/4qhxkv712jx8drqq64x7by547yqwlrxj-syft-1.57.2"
+          "store_path": "/nix/store/jfbj0bkvg7zgp9xx9yvir0x4xj82p8mv-syft-1.58.0"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/dbs3ylv9xkp5fqh6qp41mxa4lmmc4li4-syft-1.57.2",
+              "path": "/nix/store/b7fvb26hwqqqsyih8s16vpzawxp56am3-syft-1.58.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/dbs3ylv9xkp5fqh6qp41mxa4lmmc4li4-syft-1.57.2"
+          "store_path": "/nix/store/b7fvb26hwqqqsyih8s16vpzawxp56am3-syft-1.58.0"
         }
       }
     }
